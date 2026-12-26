@@ -145,8 +145,8 @@ tr.full td button {
     <tr><td>2023</td><td>62</td><td>3.30</td><td>0.79</td></tr>
     <tr><td>2022</td><td>31</td><td>3.59</td><td>1.15</td></tr>
     <tr><td>2021</td><td>45</td><td>3.59</td><td>1.00</td></tr>
-    <tr><td>2021</td><td>31</td><td>3.79</td><td>0.92</td></tr>
-    <tr><td>2021</td><td>28</td><td>3.50</td><td>1.04</td></tr>
+    <tr><td>2020</td><td>31</td><td>3.79</td><td>0.92</td></tr>
+    <tr><td>2019</td><td>28</td><td>3.50</td><td>1.04</td></tr>
   </tbody>
 </table>
 
