@@ -64,11 +64,15 @@ def fetch_shelf_page(page, cookie):
     })
     with urllib.request.urlopen(req) as response:
         html = response.read().decode('utf-8')
+        status = response.status
     if '/user/sign_in' in response.geturl():
         raise SystemExit(
             "Goodreads redirected to sign-in: the cookie is missing or expired. "
             "Refresh GOODREADS_COOKIE from a logged-in browser session."
         )
+    title_m = re.search(r'<title[^>]*>(.*?)</title>', html, re.S)
+    print(f"  HTTP {status}, {len(html)} characters, "
+          f"page title: {clean_html(title_m.group(1)) if title_m else '(none)'}")
     return html
 
 
@@ -188,7 +192,21 @@ def main():
     new_count = 0
 
     for page in range(1, MAX_PAGES + 1):
-        books = parse_books(fetch_shelf_page(page, cookie))
+        html = fetch_shelf_page(page, cookie)
+        books = parse_books(html)
+        row_count = html.count('<tr id="review_')
+        print(f"  Fetch returned {row_count} book rows, parsed {len(books)} books")
+        if page == 1:
+            for b in books[:5]:
+                status = "already have" if b['gr_id'] in existing_ids else "NEW"
+                print(f"    [{status}] {b['gr_id']}: {b['title']} by {b['author']} "
+                      f"(read {b['read'] or 'no date'})")
+            if not books:
+                raise SystemExit(
+                    "No books found on page 1, so something is wrong with the fetch or "
+                    "the parsing. Check the page title above: a sign-in or robot-check "
+                    "page points to GOODREADS_COOKIE or blocking; a normal shelf page "
+                    "means the HTML changed.")
         if not books:
             break  # no more pages
 
