@@ -1,0 +1,60 @@
+name: Add a book
+
+on:
+  workflow_dispatch: # fill in the form from the Actions tab
+    inputs:
+      link:
+        description: Goodreads link to the book
+        required: true
+      title:
+        description: Title
+        required: true
+      author:
+        description: Author
+        required: true
+      rating:
+        description: Rating
+        type: choice
+        options: ["5", "4", "3", "2", "1", "none"]
+        default: "4"
+      read:
+        description: Date read, like 2026-12-28 (empty = today)
+      review:
+        description: Review
+      cover:
+        description: Cover image link (empty = look it up)
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-books
+  cancel-in-progress: false
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }} # the latest commit, even if this run had to wait
+
+      # Form values go through env, never straight into the shell command.
+      - name: Add the book to _data/books.yaml
+        env:
+          BOOK_LINK: ${{ inputs.link }}
+          BOOK_TITLE: ${{ inputs.title }}
+          BOOK_AUTHOR: ${{ inputs.author }}
+          BOOK_RATING: ${{ inputs.rating }}
+          BOOK_READ: ${{ inputs.read }}
+          BOOK_REVIEW: ${{ inputs.review }}
+          BOOK_COVER: ${{ inputs.cover }}
+        run: python3 add-book.py
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add _data/books.yaml
+          git commit -m "Add a book"
+          git push
