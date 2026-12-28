@@ -3,19 +3,27 @@
 Scrape a Goodreads "read" shelf and merge new books into an existing YAML file.
 Books already in the file (matched by gr_id) are never overwritten.
 
-Goodreads killed the no-key RSS feed, so this logs in with a session cookie and
-parses the shelf HTML instead. The cookie is read from the GOODREADS_COOKIE
-environment variable (the full `name=value; name=value; ...` Cookie header copied
-from a logged-in browser session). Never commit it — store it as a secret.
+Goodreads killed the no-key RSS feed, so there are two ways to read the shelf:
+
+1. GOODREADS_RSS_URL: the personal RSS link (with its `key=`) from the bottom of
+   the shelf page while signed in. Used when it is set.
+2. GOODREADS_COOKIE: the full `name=value; name=value; ...` Cookie header copied
+   from a logged-in browser session, used to parse the shelf HTML.
+
+Never commit either one — store them as secrets.
 
 Usage:
+    GOODREADS_RSS_URL="..." python parse-goodreads.py
     GOODREADS_COOKIE="..." python parse-goodreads.py
 """
 
 import os
 import re
 import html as htmllib
+import urllib.error
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from datetime import datetime
 
 
@@ -74,6 +82,69 @@ def fetch_shelf_page(page, cookie):
     print(f"  HTTP {status}, {len(html)} characters, "
           f"page title: {clean_html(title_m.group(1)) if title_m else '(none)'}")
     return html
+
+
+def fetch_rss_page(page, rss_url):
+    parts = urllib.parse.urlsplit(rss_url)
+    if (parts.scheme != 'https' or parts.hostname != 'www.goodreads.com'
+            or not parts.path.startswith('/review/list_rss/')):
+        raise SystemExit("GOODREADS_RSS_URL should start with "
+                         "https://www.goodreads.com/review/list_rss/")
+    query = dict(urllib.parse.parse_qsl(parts.query))
+    query.update(shelf='read', sort='date_read', order='d',
+                 per_page=str(PER_PAGE), page=str(page))
+    url = parts._replace(query=urllib.parse.urlencode(query), fragment='').geturl()
+    # Don't print the URL: it contains the private key, and these logs are public.
+    print(f"Fetching RSS feed, page {page} ...")
+    req = urllib.request.Request(url, headers={'User-Agent': 'notwaldorf-books-sync'})
+    try:
+        with urllib.request.urlopen(req) as response:
+            text = response.read().decode('utf-8')
+            status = response.status
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"Goodreads answered HTTP {e.code} for the RSS feed.")
+    print(f"  HTTP {status}, {len(text)} characters")
+    return text
+
+
+def parse_rss_date(date_str):
+    """Convert 'Tue, 10 Nov 2026 00:00:00 -0800' into '2026/11/10'."""
+    try:
+        return datetime.strptime(date_str, '%a, %d %b %Y %H:%M:%S %z').strftime('%Y/%m/%d')
+    except ValueError:
+        return ''
+
+
+def parse_rss_books(text):
+    # The feed has an undeclared-namespace meta tag that breaks the XML parser.
+    text = re.sub(r'<xhtml:meta[^>]*/>', '', text)
+    try:
+        items = ET.fromstring(text).findall('channel/item')
+    except ET.ParseError:
+        raise SystemExit("Goodreads didn't return an RSS feed (empty or not XML). "
+                         "HTTP 202 with 0 characters means it blocked the request.")
+    books = []
+    for item in items:
+        def get(name):
+            return (item.findtext(name) or '').strip()
+
+        if not get('book_id'):
+            continue
+        author = re.sub(r'\s+', ' ', get('author_name'))
+        if author and ',' not in author and ' ' in author:
+            first, last = author.rsplit(' ', 1)
+            author = f'{last}, {first}'
+        image = get('book_large_image_url') or get('book_image_url')
+        books.append({
+            'gr_id': get('book_id'),
+            'title': re.sub(r'\s*\([^)]*#\d+[^)]*\)\s*$', '', clean_html(get('title'))).strip(),
+            'author': author,
+            'rating': get('user_rating') or '0',
+            'read': parse_rss_date(get('user_read_at')),
+            'image': re.sub(r'\._S[XY]\d+_(?=\.\w+$)', '', image),
+            'review': clean_html(get('user_review')),
+        })
+    return books
 
 
 def field_value(row, name):
@@ -182,8 +253,9 @@ def format_book(b):
 
 def main():
     cookie = os.environ.get('GOODREADS_COOKIE', '').strip()
-    if not cookie:
-        raise SystemExit("GOODREADS_COOKIE is not set.")
+    rss_url = os.environ.get('GOODREADS_RSS_URL', '').strip()
+    if not rss_url and not cookie:
+        raise SystemExit("Set GOODREADS_RSS_URL or GOODREADS_COOKIE.")
 
     existing_ids = load_existing_ids(OUTPUT_FILE)
     print(f"Found {len(existing_ids)} existing books in {OUTPUT_FILE}")
@@ -192,9 +264,14 @@ def main():
     new_count = 0
 
     for page in range(1, MAX_PAGES + 1):
-        html = fetch_shelf_page(page, cookie)
-        books = parse_books(html)
-        row_count = html.count('<tr id="review_')
+        if rss_url:
+            text = fetch_rss_page(page, rss_url)
+            books = parse_rss_books(text)
+            row_count = text.count('<item>')
+        else:
+            text = fetch_shelf_page(page, cookie)
+            books = parse_books(text)
+            row_count = text.count('<tr id="review_')
         print(f"  Fetch returned {row_count} book rows, parsed {len(books)} books")
         if page == 1:
             for b in books[:5]:
@@ -204,9 +281,8 @@ def main():
             if not books:
                 raise SystemExit(
                     "No books found on page 1, so something is wrong with the fetch or "
-                    "the parsing. Check the page title above: a sign-in or robot-check "
-                    "page points to GOODREADS_COOKIE or blocking; a normal shelf page "
-                    "means the HTML changed.")
+                    "the parsing. HTTP 202 with 0 characters means Goodreads blocked the "
+                    "request; a normal-sized response means the format changed.")
         if not books:
             break  # no more pages
 

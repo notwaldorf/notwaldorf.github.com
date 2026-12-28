@@ -23,6 +23,7 @@ jobs:
       # The script only uses the standard library, so there's nothing to install.
       - name: Scrape Goodreads read shelf and merge into _data/books.yaml
         env:
+          GOODREADS_RSS_URL: ${{ secrets.GOODREADS_RSS_URL }} # used when set
           GOODREADS_COOKIE: ${{ secrets.GOODREADS_COOKIE }}
         run: python parse-goodreads.py
 
