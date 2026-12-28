@@ -49,6 +49,9 @@ def main():
                          "Run the bookmarklet on your shelf again and paste the result.")
     if not books:
         raise SystemExit("The pasted list has no books in it.")
+    if not any(raw.get('rating') for raw in raw_books):
+        raise SystemExit("None of these books has a rating, so the bookmarklet probably "
+                         "misread the page. Nothing was added.")
 
     seen = gr.load_existing_ids(gr.OUTPUT_FILE)
     new = []
