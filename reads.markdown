@@ -140,6 +140,7 @@ tr.full td button {
     </tr>
   </thead>
   <tbody>
+    <tr><td>2026</td><td>53</td><td>3.52</td><td>0.84</td></tr>
     <tr><td>2025</td><td>40</td><td>3.31</td><td>0.86</td></tr>
     <tr><td>2024</td><td>43</td><td>3.41</td><td>0.76</td></tr>
     <tr><td>2023</td><td>62</td><td>3.30</td><td>0.79</td></tr>
